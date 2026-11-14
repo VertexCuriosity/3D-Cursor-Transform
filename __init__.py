@@ -4773,13 +4773,17 @@ def _store_preferences(values):
     )
 
 
-def _save_preferences(preferences):
+def _save_preferences(preferences, retry_pending=False):
+    """Save changed settings, optionally retrying pending recovery."""
     if not (_preferences_configured(preferences) or _preferences_saved):
         return
 
     values = _preferences_values(preferences)
 
-    if values != _preferences_saved:
+    if (
+        values != _preferences_saved
+        or (retry_pending and _save_status == "pending" and _known_main != UNREADABLE)
+    ):
         _store_preferences(values)
 
 
@@ -5238,7 +5242,7 @@ def unregister():
     addon = bpy.context.preferences.addons.get(__package__)
 
     if addon is not None:
-        _save_preferences(addon.preferences)
+        _save_preferences(addon.preferences, retry_pending=True)
 
     if _selection_to_cursor_rotation_enabled():
         _set_selection_to_cursor_rotation(False)
