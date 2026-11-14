@@ -27,3 +27,4 @@ copyright = [
 
 [permissions]
 clipboard = "Copy and paste numeric transform values"
+files = "Save extension settings and open the settings folder"

@@ -4566,10 +4566,10 @@ class CURSORTRANSFORM_GGT_global(CursorTransformGizmoGroupMixin, bpy.types.Gizmo
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Blender discards AddonPreferences when an extension is disabled.
-# Save settings in JSON to preserve them across disable/re-enable.
+# Store settings in JSON to preserve them across disable/re-enable.
 #
-# Invalid files are deleted; a few simple settings don't justify backups.
-# Unreadable files are preserved; failed saves use a pending file.
+# Invalid files are removed rather than backed up.
+# Unreadable files are preserved; failed saves use a pending recovery file.
 # Hashes and timestamps prevent stale pending settings from taking priority.
 PREFERENCES_FILENAME = "preferences.json"
 PENDING_FILENAME = "preferences.pending.json"
@@ -4597,6 +4597,7 @@ _save_status = None
 
 
 def preferences_directory(create=False):
+    """Return the extension's user settings directory, optionally creating it."""
     try:
         return bpy.utils.extension_path_user(__package__, create=create)
     except ValueError:
@@ -4614,10 +4615,12 @@ def _preferences_paths():
 
 
 def _preferences_values(preferences):
+    """Return the current Blender preferences as a dictionary."""
     return {key: bool(getattr(preferences, key)) for key in PREFERENCES_KEYS}
 
 
 def _preferences_configured(preferences):
+    """Check whether any persistent preference has been configured."""
     return preferences.global_controls_initialized or preferences.selection_to_cursor_align_rotation
 
 
@@ -4652,6 +4655,7 @@ def _read_preferences_file(path):
 
 
 def _remove_preferences_file(path):
+    """Remove a settings file, returning whether it is absent or successfully removed."""
     try:
         os.remove(path)
     except FileNotFoundError:
@@ -4815,8 +4819,8 @@ def _sync_preferences():
     if pending_status == "invalid" and _remove_preferences_file(pending_path):
         _known_pending = None
 
-    # Use pending settings if the main file is invalid, matches their base,
-    # or is older than pending settings created while it was unreadable.
+    # Prefer pending settings when the original file is missing or invalid,
+    # or when they contain newer changes that can safely be recovered.
     pending_current = pending_status == "valid" and (
         main_status != "valid"
         or pending_data[PENDING_BASE_KEY] == main_hash
@@ -4885,28 +4889,6 @@ def _global_controls_update(preferences, _context):
             _save_preferences(preferences)
 
 
-class CURSORTRANSFORM_OT_open_preferences_folder(bpy.types.Operator):
-    """Open the folder where the global settings are saved."""
-
-    bl_idname = "cursortransform.open_preferences_folder"
-    bl_label = "Open Folder"
-    bl_options = {'INTERNAL'}
-
-    def execute(self, _context):
-        """Create the folder if needed, without creating the settings file, and open it."""
-        directory = preferences_directory(create=True)
-
-        if not directory:
-            self.report({'ERROR'}, "The settings folder is unavailable")
-            return {'CANCELLED'}
-
-        try:
-            return bpy.ops.wm.path_open(filepath=directory)
-        except RuntimeError as error:
-            self.report({'ERROR'}, str(error))
-            return {'CANCELLED'}
-
-
 def _global_gizmos_update(preferences, context):
     """Apply the first-activation rule and redraw the 3D Views so the gizmos appear or hide."""
     _global_controls_update(preferences, context)
@@ -4943,10 +4925,33 @@ def _selection_to_cursor_load_post(*_args):
 
 
 def _selection_to_cursor_update(preferences, _context):
+    """Apply the rotation preference and save the updated settings."""
     _set_selection_to_cursor_rotation(preferences.selection_to_cursor_align_rotation)
 
     if not _preferences_restoring:
         _save_preferences(preferences)
+
+
+class CURSORTRANSFORM_OT_open_preferences_folder(bpy.types.Operator):
+    """Open the folder where the global settings are saved."""
+
+    bl_idname = "cursortransform.open_preferences_folder"
+    bl_label = "Open Folder"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, _context):
+        """Create the folder if needed, without creating the settings file, and open it."""
+        directory = preferences_directory(create=True)
+
+        if not directory:
+            self.report({'ERROR'}, "The settings folder is unavailable")
+            return {'CANCELLED'}
+
+        try:
+            return bpy.ops.wm.path_open(filepath=directory)
+        except RuntimeError as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
 
 
 class CURSORTRANSFORM_AddonPreferences(bpy.types.AddonPreferences):
@@ -5001,30 +5006,27 @@ class CURSORTRANSFORM_AddonPreferences(bpy.types.AddonPreferences):
                 column.label(text="Preferences could not be saved", icon='CANCEL')
 
                 message = (
-                    "Neither the main nor the pending preferences file "
-                    "could be written. Your changes may be lost when "
-                    "the extension is disabled."
+                    "Your preferences could not be saved to either the original "
+                    "preferences file or the temporary recovery file. "
+                    "Your changes may be lost when the extension is disabled."
                 )
-
-                if hasattr(column, "label_multiline"):
-                    column.label_multiline(text=message)
-                else:
-                    column.label(text=message)
 
             else:
                 column.label(text="Preferences recovery pending", icon='ERROR')
 
                 message = (
-                    "The main preferences file could not be accessed. "
-                    f"Your settings were saved to {PENDING_FILENAME}. "
-                    "Recovery will be attempted when settings are next "
-                    "saved or loaded."
+                    "Your preferences could not be saved to the preferences file. "
+                    f"They have been saved temporarily to {PENDING_FILENAME} instead. "
+                    "Automatic recovery will be attempted when possible."
                 )
 
-                if hasattr(column, "label_multiline"):
-                    column.label_multiline(text=message)
-                else:
-                    column.label(text=message)
+            if hasattr(column, "label_multiline"):
+                column.label_multiline(text=message)
+            else:
+                import textwrap
+
+                for line in textwrap.wrap(message, width=100):
+                    column.label(text=line)
 
         box = layout.box()
         column = box.column(align=True)
@@ -5032,9 +5034,8 @@ class CURSORTRANSFORM_AddonPreferences(bpy.types.AddonPreferences):
         column.label(text="Global 3D Cursor Transform", icon='ORIENTATION_CURSOR')
         column.separator(type='LINE')
 
-        column.label(
-            text="Transform the 3D Cursor without activating the Cursor tool when nothing else is selected."
-        )
+        column.label(text="Transform the 3D Cursor without activating the Cursor tool")
+        column.label(text="when nothing else is selected.")
 
         column.separator(factor=0.5)
 
@@ -5046,9 +5047,8 @@ class CURSORTRANSFORM_AddonPreferences(bpy.types.AddonPreferences):
         column.label(text="Selection to Cursor", icon='PIVOT_CURSOR')
         column.separator(type='LINE')
 
-        column.label(
-            text="Automatically align selected objects' rotation to the 3D Cursor when using Shift+S → Selection to Cursor."
-        )
+        column.label(text="Automatically align selected objects' rotation to the 3D Cursor")
+        column.label(text="when using Shift+S → Selection to Cursor.")
 
         column.separator(factor=0.5)
 
@@ -5111,6 +5111,7 @@ _addon_keymaps = []
 
 
 def _register_keymaps():
+    """Register shortcuts for Blender's active 3D Cursor tool."""
     window_manager = bpy.context.window_manager
     keyconfig = window_manager.keyconfigs.addon
 
