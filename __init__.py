@@ -5034,8 +5034,14 @@ class CURSORTRANSFORM_AddonPreferences(bpy.types.AddonPreferences):
         column.label(text="Global 3D Cursor Transform", icon='ORIENTATION_CURSOR')
         column.separator(type='LINE')
 
-        column.label(text="Transform the 3D Cursor without activating the Cursor tool")
-        column.label(text="when nothing else is selected.")
+        if hasattr(column, "label_multiline"):
+            column.label_multiline(
+                text="Transform the 3D Cursor without activating the Cursor tool "
+                    "when nothing else is selected."
+            )
+        else:
+            column.label(text="Transform the 3D Cursor without activating the Cursor tool")
+            column.label(text="when nothing else is selected.")
 
         column.separator(factor=0.5)
 
@@ -5047,8 +5053,14 @@ class CURSORTRANSFORM_AddonPreferences(bpy.types.AddonPreferences):
         column.label(text="Selection to Cursor", icon='PIVOT_CURSOR')
         column.separator(type='LINE')
 
-        column.label(text="Automatically align selected objects' rotation to the 3D Cursor")
-        column.label(text="when using Shift+S → Selection to Cursor.")
+        if hasattr(column, "label_multiline"):
+            column.label_multiline(
+                text="Automatically align the rotation of selected objects with the 3D Cursor "
+                    "when using Shift+S → Selection to Cursor."
+            )
+        else:
+            column.label(text="Automatically align the rotation of selected objects")
+            column.label(text="with the 3D Cursor when using Shift+S → Selection to Cursor.")
 
         column.separator(factor=0.5)
 
